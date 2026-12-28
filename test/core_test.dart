@@ -202,6 +202,34 @@ void main() {
           binMinutes: 60, offsetAt: (_) => const Duration(hours: -1));
       _check(west[23].days == 2, 'negative offset');
     },
+    'fractional-hour offset groups readings across local midnight': () {
+      // UTC 18:14 is local 23:59 at +05:45; 18:15 and 18:16 are on
+      // the next local date. The next day contributes one reading.
+      final data = GlucoseSeries([
+        _r(18 * 60 + 14, 6),
+        _r(18 * 60 + 15, 4),
+        _r(18 * 60 + 16, 6),
+        _r(1440 + 18 * 60 + 15, 11),
+      ]);
+      final bins = data.dailyProfile(
+          binMinutes: 15,
+          offsetAt: (_) => const Duration(hours: 5, minutes: 45));
+      _check(bins.length == 96, '15-minute bins');
+      final first = bins.first;
+      final last = bins.last;
+      _check(first.startMinute == 0 && first.days == 2 && first.samples == 3,
+          'two local dates in the midnight bin');
+      _check(last.startMinute == 1425 && last.days == 1 && last.samples == 1,
+          'one reading before local midnight');
+      // Daily medians 5 and 11 have equal weight: (5 + 11) / 2 = 8,
+      // rather than the pooled three-reading median of 6.
+      _near(first.percentiles!.p50, 8);
+      _near(last.percentiles!.p50, 6);
+      for (final bin in [bins[1], bins[bins.length - 2]]) {
+        _check(bin.days == 0 && bin.samples == 0 && bin.percentiles == null,
+            'empty bin next to midnight');
+      }
+    },
     'nonexistent local hour remains missing': () {
       final bins = GlucoseSeries([_r(30, 4), _r(60, 7)]).dailyProfile(
           binMinutes: 60,
